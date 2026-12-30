@@ -1153,8 +1153,28 @@ pub fn (d: mut Dom)->replace_data(node: NodeId, offset: u32, count: u32, text: S
     )
 }
 
-// Adds the parser's text to a text node, without a record of the old data.
-pub fn (d: mut Dom)->extend_text(node: NodeId, text: String) {
+// Adds the parser's text to a text node. `tells`: the node was there before the parser went on, so
+// that this leaves a record, whose `old` is empty: a long text that comes in many pieces isn't kept
+// once for each.
+pub fn (d: mut Dom)->extend_text(node: NodeId, text: String, tells: bool) {
+    if tells {
+        let there: Node = d.nodes[usize(node)]
+        let offset: u32
+        if there.ascii {
+            offset = u32(there.data.len())
+        } else {
+            offset = utf16_length(there.data)
+        }
+        d.mutations->push(
+            Mutation.Text{
+                node: node,
+                offset: offset,
+                removed: 0,
+                added: utf16_length(text),
+                old: "",
+            },
+        )
+    }
     let it: mut Node = mut d.nodes[usize(node)]
     it.data->append(text)
     if it.ascii {

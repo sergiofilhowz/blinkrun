@@ -279,6 +279,7 @@ fn (p: mut Page)->parse_on(vm: mut jsvm::Vm) bool {
         p->changed(mut vm)
         p.custom.by_parser = false
         p.observers.apart = false
+        p->read_closed_styles(mut vm)
         match step {
             html::Step.NeedInput => return false
             html::Step.Done => return true
@@ -864,6 +865,7 @@ fn (p: mut Page)->stop_loading() {
     }
     p.loads.items->clear()
     p.scripts->stop()
+    p.sheets.open->clear()
     p.loading.parser = null
     p.loading.xml = null
     p.loading.source = 0

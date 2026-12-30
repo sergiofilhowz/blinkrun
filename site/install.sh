@@ -1,7 +1,7 @@
 #!/bin/sh
 # curl -fsSL https://sergiofilhowz.github.io/blinkrun/install.sh | sh
 # Downloads the program from the latest release, checks its SHA-256 and puts it in ~/.local/bin.
-#   BLINKRUN_VERSION=0.1.0   another version than the latest
+#   BLINKRUN_VERSION=0.1.1   another version than the latest
 #   BLINKRUN_BIN=folder      another place than ~/.local/bin
 set -eu
 

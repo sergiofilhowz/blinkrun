@@ -173,7 +173,12 @@ fn (p: mut Page)->read_mutation(vm: mut jsvm::Vm, at: usize) {
         dom::Mutation.Text => {
             let node: u32 = record.node
             if observed {
-                let before: String = record.old.clone()
+                var before: String = record.old.clone()
+                if before == "" && record.offset > 0 {
+                    // The parser added to it.
+                    let end: u32 = record.offset
+                    dom::append_utf16_range(mut before, p.dom.node(node).data, 0, end)
+                }
                 p->observe_text(node, before)
             }
             p->note(node)

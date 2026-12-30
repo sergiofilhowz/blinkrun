@@ -38,7 +38,7 @@ fn (p: mut Parser)->body_text(d: mut dom::Dom) {
         return
     }
     p->reconstruct(mut d)
-    p.insert_text(mut d, text)
+    p->insert_text(mut d, text)
     if p.frameset_ok && !is_blank(text) && !p.in_template_contents(d) {
         p.frameset_ok = false
     }
@@ -659,12 +659,12 @@ fn (p: mut Parser)->in_table_text(d: mut dom::Dom, kind: TokenKind) bool {
     let text: String = p.table_text.clone()
     p.mode = p.original_mode
     if is_blank(text) {
-        p.insert_text(mut d, text)
+        p->insert_text(mut d, text)
         return false
     }
     p.foster = true
     p->reconstruct(mut d)
-    p.insert_text(mut d, text)
+    p->insert_text(mut d, text)
     p.frameset_ok = false
     p.foster = false
     return false
@@ -953,7 +953,7 @@ fn (p: mut Parser)->after_body(d: mut dom::Dom, kind: TokenKind) bool {
             let text: String = p->take_spaces()
             if text.len() > 0 {
                 p->reconstruct(mut d)
-                p.insert_text(mut d, text)
+                p->insert_text(mut d, text)
             }
             if p.text_done() {
                 return true
@@ -990,7 +990,7 @@ fn (p: mut Parser)->after_after_body(d: mut dom::Dom, kind: TokenKind) bool {
             let text: String = p->take_spaces()
             if text.len() > 0 {
                 p->reconstruct(mut d)
-                p.insert_text(mut d, text)
+                p->insert_text(mut d, text)
             }
             if p.text_done() {
                 return true
@@ -1017,7 +1017,7 @@ fn (p: mut Parser)->keep_spaces(d: mut dom::Dom) {
         }
     }
     p.text_at = p.tokenizer.data.len()
-    p.insert_text(mut d, text)
+    p->insert_text(mut d, text)
 }
 
 fn (p: mut Parser)->in_frameset(d: mut dom::Dom, kind: TokenKind) bool {
@@ -1096,7 +1096,7 @@ fn (p: mut Parser)->in_foreign_content(d: mut dom::Dom, kind: TokenKind) bool {
             if !is_blank_or_nul(data) {
                 p.frameset_ok = false
             }
-            p.insert_text(mut d, data.replace_all("\0", "\u{FFFD}"))
+            p->insert_text(mut d, data.replace_all("\0", "\u{FFFD}"))
         }
         TokenKind.Comment => p.insert_comment(mut d, 0)
         TokenKind.StartTag => {
