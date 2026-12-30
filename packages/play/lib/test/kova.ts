@@ -138,7 +138,7 @@ class Runs {
   async end(fixtures: any, info: TestInfo) {
     // Waiting for a test that doesn't stop is not of the time that clearing away may take.
     const last = programs.get(this.spec.program);
-    if (last?.busy && info.timeout) info.setTimeout(info.timeout + GRACE);
+    if (last?.busy && info.timeout) info.setTimeout(info.timeout + GRACE + 500);
     await last?.settle();
     // A new program knows what the last one has said. With nothing said, there is nothing to clear away that anybody knows of.
     const isNew = !programs.get(this.spec.program) || programs.get(this.spec.program)!.gone;
@@ -240,15 +240,18 @@ class Program {
   async settle() {
     const running = this._turn;
     if (!running || this.gone) return;
+    const goesOn = async (ms: number) => {
+      let timer: any;
+      const late = new Promise<boolean>(resolve => { timer = setTimeout(() => resolve(true), ms); });
+      try { return await Promise.race([running.done.promise.then(() => false, () => false), late]); } finally { clearTimeout(timer); }
+    };
+    // A call that failed with its page ends the test by itself, and says more than the end of the time does.
+    if (!await goesOn(500)) return;
     this._send({ do: 'over', number: running.number });
-    let timer: any;
-    const late = new Promise(resolve => { timer = setTimeout(() => resolve(true), GRACE); });
-    if (await Promise.race([running.done.promise.then(() => false, () => false), late])) {
-      this._last ??= `The test went on ${GRACE} ms after its time was over, and its program was ended: a loop without an end?`;
-      this._child.kill('SIGKILL');
-      await this._closed.promise;
-    }
-    clearTimeout(timer);
+    if (!await goesOn(GRACE)) return;
+    this._last ??= `The test went on ${GRACE} ms after its time was over, and its program was ended: a loop without an end?`;
+    this._child.kill('SIGKILL');
+    await this._closed.promise;
   }
   /** Ends it, and gives the places that the last failure passed, the innermost first. */
   async quit(): Promise<Frame[]> {
