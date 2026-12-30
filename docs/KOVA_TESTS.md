@@ -113,19 +113,23 @@ of its test: name the steps.
 
 ## What it costs, measured
 
-2026-12-30, on 6 of the 16 CPUs of a busy machine (load 7 to 35), so processor time counts and the wall clock is an order of size. All processes together,
-the pages' server too; ranges of three rounds in turns, two workers.
+2026-12-30, on 6 of the 16 CPUs of a machine busy with other work (load 38 to 113), so processor time counts and the wall clock says nothing. All
+processes together, the pages' server too, and the memory of their cgroup, which counts cached files. Ranges of three rounds, six for the first two
+rows of the first two columns, in turns. The load makes the numbers larger: at a load of 7 to 35 the first row was 2.3 to 2.5 s, 1.9 to 2.5 s and
+52 to 60 s.
 
-| The same eleven tests | in Kova | in TypeScript | in TypeScript, Playwright 1.58.2 and Chromium |
+| The same tests | in Kova | in TypeScript | in TypeScript, Playwright 1.58.2 and Chromium |
 | --- | --- | --- | --- |
-| ten times each, 110 tests: CPU | 2.3 to 2.5 s | 1.9 to 2.5 s | 52 to 60 s |
-| … memory, peak of all | 97 to 112 MB | 91 to 104 MB | 941 to 949 MB |
-| once, one worker: CPU | 0.35 to 0.47 s | 0.25 to 0.34 s | |
-| from an edited test to its result: CPU | 0.24 s | 0.16 s | |
-| the same in a folder that was never built | 0.25 to 0.27 s | 0.16 s | |
+| eleven, ten times each, two workers: CPU | 2.9 to 4.0 s | 2.7 to 3.8 s | 57 to 75 s |
+| … memory, peak | 99 to 114 MB, once 169 MB | 90 to 102 MB | 945 to 1,060 MB |
+| all eighteen once, one worker: CPU | 0.50 to 0.78 s | 0.42 to 0.56 s | 8.1 to 8.5 s |
+| … memory, peak | 77 to 158 MB | 68 to 74 MB | 666 to 675 MB |
+| from an edited test to its result: CPU | 0.24 to 0.28 s | 0.17 to 0.18 s | |
+| the same in a folder that was never built | 0.26 to 0.33 s | | |
 
-A package of 126 specs, 401 tests, 28,600 lines and page objects of 10,100 lines more, all in one program: 1.7 s of CPU and 308 MB the first time, 0.4 to
-0.5 s after an edit in a spec or in a page object that others import, and as much with nothing changed. The program has 32 MB, that of the eleven tests 2 MB.
+A package of 126 specs, 401 tests, 28,600 lines and page objects of 10,100 lines more, all in one program: 2.5 s of CPU and 297 MB the first time, 0.7 to
+1.0 s after an edit in a spec or in a page object that others import, and 0.6 to 0.8 s with nothing changed. The program has 32 MB, that of the
+eighteen tests 2 MB.
 
 ## The other way, not chosen
 
