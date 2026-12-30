@@ -14,7 +14,7 @@ blinkrun android test APP.apk TESTS.apk    # an Android app's instrumented tests
 ## Install
 
 ```
-curl -fsSL https://sergiofilhowz.github.io/blinkrun/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/sergiofilhowz/blinkrun/main/site/install.sh | sh
 ```
 
 It takes the latest [release](https://github.com/sergiofilhowz/blinkrun/releases), checks its SHA-256 and puts the program in `~/.local/bin`; `BLINKRUN_BIN` names another folder and
