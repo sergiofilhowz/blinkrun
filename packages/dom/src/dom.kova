@@ -103,7 +103,8 @@ pub enum Mutation {
         namespace: Atom,
         old: ?String,
     },
-    // UTF-16 offsets, as `CharacterData.replaceData` has them.
+    // UTF-16 offsets, as `CharacterData.replaceData` has them. With an `offset` but no `old`, the
+    // parser added to what is before the offset.
     Text {
         node: NodeId,
         offset: u32,

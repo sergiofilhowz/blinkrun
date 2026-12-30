@@ -98,6 +98,8 @@ pub struct Parser {
     skip_newline: bool,
     // How much of the text token has been handled.
     text_at: usize,
+    // The last text node that this `run` made or left a record of: what it adds there needs none.
+    told_text: NodeId,
     script: NodeId,
     // Names of custom elements that are defined, and the local name each is for: its own, or that
     // of the element it extends. The parser stops at their start tags, but not in templates, whose
@@ -135,6 +137,7 @@ pub fn Parser.new(document: dom::NodeId, scripting: bool) Parser {
         table_text: "",
         skip_newline: false,
         text_at: 0,
+        told_text: 0,
         script: 0,
         customs: Map<dom::Atom, dom::Atom>.new(),
         coming: null,
@@ -276,6 +279,7 @@ fn (p: mut Parser)->start_fragment(d: mut dom::Dom, context: NodeId) {
 
 // Reads on until text runs out, a script is complete, the document is, or a custom element comes.
 pub fn (p: mut Parser)->run(d: mut dom::Dom) Step {
+    p.told_text = 0
     let coming: ?Coming = mem::replace(mut p.coming, null)
     if coming != null {
         return p->bring(mut d, own coming)
@@ -866,7 +870,7 @@ fn (p: mut Parser)->insert_named(d: mut dom::Dom, name: Atom) NodeId {
     return node
 }
 
-fn (p: Parser).insert_text(d: mut dom::Dom, text: String) {
+fn (p: mut Parser)->insert_text(d: mut dom::Dom, text: String) {
     if text.len() == 0 {
         return
     }
@@ -881,11 +885,13 @@ fn (p: Parser).insert_text(d: mut dom::Dom, text: String) {
         previous = d.node(place.before).previous
     }
     if d.node(previous).kind == dom::NodeKind.Text {
-        d->extend_text(previous, text)
+        d->extend_text(previous, text, previous != p.told_text)
+        p.told_text = previous
         return
     }
     let node: NodeId = d->create_text(d.node(place.parent).document, text.clone())
     put(mut d, place, node)
+    p.told_text = node
 }
 
 fn (p: Parser).insert_comment(d: mut dom::Dom, parent: NodeId) {
@@ -1291,7 +1297,7 @@ fn (p: mut Parser)->take_spaces() String {
 
 fn (p: mut Parser)->insert_spaces(d: mut dom::Dom) {
     let text: String = p->take_spaces()
-    p.insert_text(mut d, text)
+    p->insert_text(mut d, text)
 }
 
 fn (p: Parser).text_done() bool {
@@ -1801,7 +1807,7 @@ fn (p: mut Parser)->in_text(d: mut dom::Dom, kind: TokenKind) bool {
         TokenKind.Text => {
             let text: String = p.tokenizer.data[p.text_at..].clone()
             p.text_at = p.tokenizer.data.len()
-            p.insert_text(mut d, text)
+            p->insert_text(mut d, text)
             return true
         }
         TokenKind.EndTag => {

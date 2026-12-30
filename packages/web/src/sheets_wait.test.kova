@@ -79,9 +79,9 @@ test "a link that applies no more lets scripts go on" {
     )
 }
 
-// What a page shows of its `style` when the network brings it in two pieces: whether there was a
-// sheet between them, then how many rules it has, the margin they give `p`, and the `load` events.
-fn style_in_pieces(first: String, script: String, second: String) String {
+// What two scripts see of a page that the network brings in two pieces: one between them, one at
+// the end.
+fn in_pieces(first: String, between: String, second: String, after: String) String {
     let template: Tab = Tab.template(jslib::template())
     var tab: Tab = template.open(TabOptions{ .. })
     var now: f64 = tab.page.clock.origin + 60000.0
@@ -100,29 +100,31 @@ fn style_in_pieces(first: String, script: String, second: String) String {
             _ => {}
         }
     }
-    let begun: String = "<!doctype html><script>globalThis.loads = 0</script>${first}"
-    tab->finish(IoEvent.Body{ id: id, bytes: List<u8>.from(begun.bytes()) })
+    tab->finish(IoEvent.Body{ id: id, bytes: List<u8>.from(first.bytes()) })
     tab->run_tasks(template, now)
-    let between: jsvm::Value!jsvm::Thrown = tab.vm->evaluate(
-        mut tab.page,
-        "globalThis.x = document.querySelector('#x'); ${script} x.sheet ? 'sheet' : 'none'",
-        "",
-    )
+    let early: jsvm::Value!jsvm::Thrown = tab.vm->evaluate(mut tab.page, between, "")
     tab->finish(IoEvent.Body{ id: id, bytes: List<u8>.from(second.bytes()) })
     tab->finish(IoEvent.End{ id: id })
     for _ in 0..<5 {
         now += 16.0
         tab->run_tasks(template, now)
     }
-    let after: jsvm::Value!jsvm::Thrown = tab.vm->evaluate(
-        mut tab.page,
-        "(x.sheet ? x.sheet.cssRules.length : 'none') + ' ' + getComputedStyle(document.querySelector('p')).marginTop + ' ' + loads",
-        "",
-    )
-    if between.error != null || after.error != null {
+    let late: jsvm::Value!jsvm::Thrown = tab.vm->evaluate(mut tab.page, after, "")
+    if early.error != null || late.error != null {
         return "a script threw"
     }
-    return "${tab.vm.text(between)}, ${tab.vm.text(after)}"
+    return "${tab.vm.text(early)}, ${tab.vm.text(late)}"
+}
+
+// Of a `style`: whether there is a sheet between the pieces, then how many rules it has, the margin
+// they give `p`, and the `load` events.
+fn style_in_pieces(first: String, script: String, second: String) String {
+    return in_pieces(
+        "<!doctype html><script>globalThis.loads = 0</script>${first}",
+        "globalThis.x = document.querySelector('#x'); ${script} x.sheet ? 'sheet' : 'none'",
+        second,
+        "(x.sheet ? x.sheet.cssRules.length : 'none') + ' ' + getComputedStyle(document.querySelector('p')).marginTop + ' ' + loads",
+    )
 }
 
 // All as Chromium 145 does it with a quarter of a second between the pieces.
@@ -147,4 +149,36 @@ test "a style counts when it is all there" {
     testing::expect(style_in_pieces(open, "x.type = 'a/b';", rest) == "none, none 16px 0")
     testing::expect(style_in_pieces(open, "x.remove();", rest) == "none, none 16px 0")
     testing::expect(style_in_pieces(open, "stop();", rest) == "none, none 16px 0")
+}
+
+test "a text that goes on after the page was shown" {
+    let measure: String = "globalThis.x = document.querySelector('#x'); globalThis.w = x.getBoundingClientRect().width; String(w > 0)"
+    let grew: String = "x.textContent + ' ' + (x.getBoundingClientRect().width > w * 1.5)"
+    for tag in [_]String(["p", "button", "b", "td"]) {
+        let table: String
+        if tag == "td" {
+            table = "<table><tr>"
+        } else {
+            table = ""
+        }
+        testing::expect(
+            in_pieces(
+                "<!doctype html>${table}<${tag} id=x style='font: 20px Ahem, monospace; display: inline-block'>one",
+                measure,
+                " two é</${tag}>",
+                grew,
+            )
+            == "true, one two é true",
+        )
+    }
+    // A text that has come is told of when it grows, once for each piece.
+    testing::expect(
+        in_pieces(
+            "<!doctype html><p id=x>é one",
+            "globalThis.told = []; new MutationObserver((l) => told.push(...l.map((r) => r.type + ' ' + r.oldValue))).observe(document, { subtree: true, childList: true, characterDataOldValue: true }); 'told'",
+            " two &amp; three</p>",
+            "told.join()",
+        )
+        == "told, characterData é one",
+    )
 }
